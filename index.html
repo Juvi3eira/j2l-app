@@ -2111,7 +2111,13 @@ function resetCalcForm(){
   if($('calc-manualqty')) $('calc-manualqty').value = '1';
   if($('calc-orderdate')) $('calc-orderdate').value = todayStr();
   $('calc-asorder').checked = false;
-  $('calc-notmade').checked = false;
+  /* Padrao invertido a pedido da Juliana (2026-11-29): produto novo nasce
+     "ainda nao fabricado" (sem producao inicial); ela desmarca quando ja
+     imprimiu antes de cadastrar. Antes o padrao contava a producao na
+     criacao e a mesma peca era contada de novo no Produzir (producoes
+     fantasmas da Amora e da Rena 12cm). Na EDICAO o estado continua
+     refletindo se o produto tem producoes (loadProductIntoCalc). */
+  $('calc-notmade').checked = true;
   $('calc-lotmode').checked = false;
   const cmpOff = $('calc-compare'); if(cmpOff) cmpOff.checked = false;
   S.calcB = { fils: [], times: [''], fromPrint: false };
