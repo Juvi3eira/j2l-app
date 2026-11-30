@@ -726,7 +726,7 @@
       <button class="ghost btn-sm" type="button" onclick="addCalcCat()">Adicionar</button>
     </div>
     <div id="calc-notmade-wrap" style="margin-top:14px;">
-      <label class="check"><input type="checkbox" class="switch" id="calc-notmade"> Ainda não fabricado</label>
+      <label class="check"><input type="checkbox" class="switch" id="calc-notmade" checked> Ainda não fabricado</label>
       <div class="mut" id="calc-notmade-help">Salva o produto sem registrar produção, sem baixar materiais e com estoque 0.</div>
     </div>
     </div>
@@ -2372,6 +2372,12 @@ function openCalcInfo(){
   /* Na edição o produto já está no popup com nome, foto e descrição no topo do
      formulário: salva direto, sem abrir o popup de dados de novo. */
   if(S.editingProduct){ saveProductCalc(); return; }
+  /* Produto novo SEMPRE nasce "ainda nao fabricado" (padrao da Juliana,
+     2026-11-29): a chavinha liga a cada abertura deste popup na criacao,
+     porque o botao "+ Produto" nao reseta o formulario e o estado podia
+     vir desligado de uma edicao anterior ou do HTML. Ela desmarca aqui
+     quando ja imprimiu antes de cadastrar. */
+  $('calc-notmade').checked = true;
   calcInfoSnapshot = {
     name: $('calc-name').value, desc: $('calc-desc').value,
     photo: { blob: S.calcPhoto.blob, removed: S.calcPhoto.removed, sizes: S.calcPhoto.sizes }
