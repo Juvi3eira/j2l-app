@@ -6107,7 +6107,7 @@ function openStoreRestock(){
   openBox(`
     <h2>Pedir reposição pra J2L</h2>
     <p class="mut" style="margin-bottom:8px;">Digite a quantidade de cada produto. Se algum pedido passar do que a J2L tem em estoque, nada é enviado: ajuste e tente de novo.</p>
-    ${prods.length ? prods.map(p => `<div class="row"><span style="flex:1;">${esc(p.name)}<div class="mut">Estoque na J2L: ${SV.gs[p.id]}</div></span>
+    ${prods.length ? prods.map(p => `<div class="row"><span style="display:flex; gap:10px; align-items:center; flex:1;">${photoHtml(p)}<span>${esc(p.name)}<div class="mut">Estoque na J2L: ${SV.gs[p.id]}</div></span></span>
       <input type="text" inputmode="numeric" id="svr-qty-${p.id}" placeholder="0" style="width:90px; margin:0;"></div>`).join('')
       : '<p class="mut">A J2L não tem produtos em estoque agora.</p>'}
     <label>Mensagem (opcional)</label>
@@ -6115,6 +6115,7 @@ function openStoreRestock(){
     <div class="btnrow">
       <button class="pinkbtn" onclick="submitStoreRestock()">Enviar pedido</button>
     </div>`);
+  hydrateProductPhotos($('modal-box'));
 }
 async function submitStoreRestock(){
   if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é enviado.', true); return; }
