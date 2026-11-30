@@ -1583,6 +1583,14 @@ function editMat(type, id){
         <div><label>Preço pago (R$)</label><input id="me-price" type="text" inputmode="decimal" value="${moneyStr(f.price_cents)}"></div>
         <div><label>Peso do rolo (g)</label><input id="me-weight" type="text" inputmode="decimal" value="${numStr(f.weight_grams)}"></div>
       </div>`;
+    const remFil = filRemaining(f);
+    if(remFil > 0){
+      $('mat-edit-fields').innerHTML += `
+      <div class="btnrow" style="margin-top:14px;">
+        <button class="ghost" onclick="markFilExhausted(${f.id})">Marcar como esgotado</button>
+      </div>
+      <div class="mut">Restam ${fmtN(remFil)} g neste rolo. Se ele acabou antes da hora, por erro de impressão ou sobra que não dá pra usar, marca como esgotado: o restante zera e o rolo vai pra lista de Acabados.</div>`;
+    }
   } else {
     const s = supById(id); if(!s) return;
     $('mat-edit-fields').innerHTML = `
@@ -1646,6 +1654,21 @@ async function delMat(type, id){
   if(S.editingMat && S.editingMat.type === type && S.editingMat.id === id) cancelMatEdit();
   await fetchAll(); renderAll();
   toast('Material excluído.');
+}
+/* Marcar filamento como esgotado (pedido da Juliana, 2026-11-29): quando o
+   rolo acaba antes da hora (erro de impressão, sobra inutilizável), ela zera
+   o restante na mão: used_grams = peso do rolo, restante 0, e o cartão vai
+   pra seção Acabados, igual a um rolo que acabou pelo uso normal. */
+async function markFilExhausted(id){
+  const f = filById(id); if(!f) return;
+  const rem = filRemaining(f);
+  if(rem <= 0){ toast('Esse filamento já está esgotado.'); return; }
+  if(!confirm('Marcar "' + f.name + '" como esgotado? As ' + fmtN(rem) + ' g restantes serão zeradas e o rolo vai pra lista de Acabados.')) return;
+  const { error } = await sb.from('filaments').update({ used_grams: f.weight_grams }).eq('id', id);
+  if(error) return toastErr(error);
+  cancelMatEdit();
+  await fetchAll(); renderAll();
+  toast('Filamento marcado como esgotado.');
 }
 
 /* ---------------- Calculadora ---------------- */
