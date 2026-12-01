@@ -505,6 +505,8 @@
           <label>Observações</label>
           <input id="st-notes" type="text" placeholder="Opcional">
           <label class="check"><input type="checkbox" id="st-restock" checked> A loja pode pedir reposição</label>
+          <label class="check"><input type="checkbox" id="st-orders"> A loja pode criar pedidos</label>
+          <div class="mut">Com pedidos ligados, a loja monta pedidos com qualquer produto cadastrado, mesmo sem estoque, e eles caem nos seus Pedidos como pedidos de cliente.</div>
           <div class="btnrow">
             <button onclick="saveStore()">Salvar loja</button>
             <button class="ghost hidden" id="st-cancel" onclick="closeStoreForm()">Fechar</button>
@@ -645,6 +647,7 @@
       <div class="card">
         <h2>Meu expositor</h2>
         <input type="text" id="sv-search" placeholder="Buscar produto no expositor" oninput="SV.search = this.value; renderStoreDisplay();">
+        <p class="mut" style="margin-top:6px;">Toque em um produto para registrar a venda dele.</p>
         <div id="sv-display"></div>
       </div>
       <div class="card">
@@ -670,6 +673,11 @@
         </div>
       </div>
       <div class="card" id="sv-restock-card"></div>
+      <div class="card" id="sv-order-card"></div>
+      <div class="card">
+        <h2>Meus pedidos</h2>
+        <div id="sv-orders"></div>
+      </div>
       <div class="card">
         <h2>Minhas reposições</h2>
         <div id="sv-restocks"></div>
@@ -4221,6 +4229,7 @@ function storeFormReset(scroll){
   renderStoreContract();
   $('st-cycle').value = 'mensal';
   $('st-restock').checked = true;
+  $('st-orders').checked = false;
   toggleCycleFields();
   if(scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -4280,6 +4289,7 @@ function editStore(id, fromDetail){
   renderStoreContract();
   $('st-notes').value = st.notes || '';
   $('st-restock').checked = !!st.restock_requests_enabled;
+  $('st-orders').checked = !!st.orders_enabled;
   const profLoja = (S.profiles || []).find(pr => pr.store_id === id && pr.role === 'store');
   $('st-email').value = profLoja ? knownEmail(profLoja.id) : '';
   toggleCycleFields();
@@ -4403,6 +4413,7 @@ async function saveStore(){
     settlement_day: cycle === 'outro' || isNaN(day) ? null : day,
     settlement_other: cycle === 'outro' ? $('st-other').value.trim() : '',
     restock_requests_enabled: $('st-restock').checked,
+    orders_enabled: $('st-orders').checked,
     contract_file_path: finalContract
   };
   const email = $('st-email').value.trim();
@@ -4482,7 +4493,8 @@ function renderStoreDetail(){
     `<div class="row"><span class="mut">Comissão</span><span style="text-align:right;">${fmtN(st.commission_percent)}% sobre as vendas</span></div>`,
     `<div class="row"><span class="mut">Acerto</span><span style="text-align:right;">${esc(cycleText(st))}</span></div>`,
     nxVal ? `<div class="row"><span class="mut">Próximo acerto</span><span style="text-align:right;">${esc(nxVal)}</span></div>` : '',
-    `<div class="row"><span class="mut">Pedidos de reposição</span><span style="text-align:right;">${st.restock_requests_enabled ? 'ativados' : 'desativados'}</span></div>`
+    `<div class="row"><span class="mut">Pedidos de reposição</span><span style="text-align:right;">${st.restock_requests_enabled ? 'ativados' : 'desativados'}</span></div>`,
+    `<div class="row"><span class="mut">Pedidos pela loja</span><span style="text-align:right;">${st.orders_enabled ? 'ativados' : 'desativados'}</span></div>`
   ].join('');
   $('store-detail').innerHTML = `
     <h2 style="font-size:19px; margin-bottom:10px;">${esc(st.name)}</h2>
@@ -5401,6 +5413,7 @@ function orderCardHtml(o){
   if(o.status === 'em_producao' || o.status === 'entregue' || o.status === 'cancelado') btns.push(`<button class="ghost btn-sm" onclick="event.stopPropagation(); setOrderStatus(${o.id}, 'pendente')">Reabrir</button>`);
   return `<div class="item-card${editable ? ' click' : ''}" style="align-items:flex-start;"${editable ? ` onclick="startEditOrder(${o.id})"` : ''}>
     <span style="flex:1;">${(o.client_name || '').trim() ? `<div><b>${esc(o.client_name)}</b></div>` : ''}${statusBadge(o.status)}
+      ${o.store_id ? `<div class="mut">Pedido da loja: <b>${esc((storeById(o.store_id) || {}).name || 'Loja')}</b></div>` : ''}
       <div class="mut">Entrega: ${fmtDate(o.order_date || o.created_at)}</div>
       ${(Number(o.discount_cents) || 0) > 0 ? `<div class="mut">Desconto: − ${BRL(Number(o.discount_cents))}</div>` : ''}
       <div>Total: <b>${BRL(orderTotal(o.id))}</b></div>
@@ -5907,7 +5920,7 @@ async function removeAccess(profileId, displayName){
 }
 
 /* ---------------- Visão da loja ---------------- */
-const SV = { storeId: null, store: null, stock: [], products: [], sales: [], settlements: [], gs: {}, restocks: [], search: '', salePid: '', corrPid: '' };
+const SV = { storeId: null, store: null, stock: [], products: [], sales: [], settlements: [], gs: {}, restocks: [], search: '', salePid: '', corrPid: '', filaments: [], supplies: [], pf: [], ps: [], kitItems: [], orders: [], orderItems: [], orderLines: [] };
 const svProd = id => SV.products.find(p => p.id === id);
 
 async function loadStoreFull(){
@@ -5932,6 +5945,26 @@ async function loadStoreFull(){
   SV.restocks = rr.data || [];
   SV.gs = {};
   (gs.data || []).forEach(r => { SV.gs[r.product_id] = Number(r.available) || 0; });
+  /* Extras dos pedidos da loja (2026-12-01): pedidos e itens dela (as regras
+     de acesso limitam ao que é dela), mais receitas e kits pra congelar o
+     custo das linhas igual ao master. Se alguma leitura for negada, segue
+     com a lista vazia e custo 0, sem travar a tela da loja. */
+  const [od, oi, fl, sp, pf2, ps2, ki] = await Promise.all([
+    sb.from('orders').select('*').eq('store_id', sid).order('created_at', { ascending: false }),
+    sb.from('order_items').select('*'),
+    sb.from('filaments').select('*'),
+    sb.from('supplies').select('*'),
+    sb.from('product_filaments').select('*'),
+    sb.from('product_supplies').select('*'),
+    sb.from('kit_items').select('*')
+  ]);
+  SV.orders = od.error ? [] : (od.data || []);
+  SV.orderItems = oi.error ? [] : (oi.data || []);
+  SV.filaments = fl.error ? [] : (fl.data || []);
+  SV.supplies = sp.error ? [] : (sp.data || []);
+  SV.pf = pf2.error ? [] : (pf2.data || []);
+  SV.ps = ps2.error ? [] : (ps2.data || []);
+  SV.kitItems = ki.error ? [] : (ki.data || []);
 }
 function svCycle(){
   const st = SV.store;
@@ -5970,6 +6003,8 @@ function renderStoreView(){
   renderStoreDisplay();
   renderStoreSaleOptions();
   renderStoreRestock();
+  renderStoreOrderCard();
+  renderStoreOrders();
   renderStoreSales();
   hydrateProductPhotos(document);
   applyPreviewChrome();
@@ -5991,6 +6026,8 @@ function clearStorePreviewState(){
   S.previewStoreId = null;
   SV.storeId = null; SV.store = null; SV.stock = []; SV.products = []; SV.sales = [];
   SV.settlements = []; SV.restocks = []; SV.gs = {}; SV.search = '';
+  SV.filaments = []; SV.supplies = []; SV.pf = []; SV.ps = []; SV.kitItems = [];
+  SV.orders = []; SV.orderItems = []; SV.orderLines = [];
 }
 async function enterStorePreview(id){
   const st = storeById(id);
@@ -6039,7 +6076,7 @@ function renderStoreDisplay(){
   el.innerHTML = rows.map(x => {
     const r = x.row, p = x.prod;
     const inDisplay = r.delivered_qty - r.sold_in_cycle;
-    return `<div class="sub-card" style="align-items:flex-start;">
+    return `<div class="sub-card" style="align-items:flex-start;${inDisplay > 0 ? ' cursor:pointer;' : ''}"${inDisplay > 0 ? ` onclick="openStoreSale(${p.id})"` : ''}>
       <span style="display:flex; gap:12px; flex:1;">${photoHtml(p)}<span>${esc(p.name)}
         <div class="mut">Preço de venda: ${BRL(p.sale_price_cents)}</div>
         <div class="mut">No expositor: <b style="color:var(--txt);">${inDisplay}</b> · Vendidos no ciclo: ${r.sold_in_cycle}</div>
@@ -6062,23 +6099,59 @@ function renderStoreSaleOptions(){
   corrBox.innerHTML = sselHtml('svcorr', { value: SV.corrPid, placeholder: 'Escolher produto...', searchPh: 'Buscar produto...', emptyText: 'Nenhum produto encontrado.', options: corrOpts, onpick: v => { SV.corrPid = v; } });
 }
 function toggleStoreCorrect(){ $('sv-correct').classList.toggle('hidden'); }
+/* Núcleo da venda da loja, usado pelo formulário "Registrar venda" e pelo
+   toque direto no produto do expositor (openStoreSale). Valida, grava as
+   vendas e baixa do expositor; devolve o produto em caso de sucesso. */
+async function insertStoreSale(pid, qty){
+  const row = SV.stock.find(r => r.product_id === pid);
+  const prod = svProd(pid);
+  if(!row || !prod){ toast('Escolha um produto do seu expositor.', true); return null; }
+  if(qty <= 0){ toast('Informe a quantidade vendida.', true); return null; }
+  const avail = row.delivered_qty - row.sold_in_cycle;
+  if(qty > avail){ toast('Só há ' + avail + ' de "' + prod.name + '" no expositor. A venda não foi registrada.', true); return null; }
+  const rows = [];
+  for(let i = 0; i < qty; i++) rows.push({ store_id: SV.storeId, product_id: pid, kind: 'sale', unit_price_cents: prod.sale_price_cents });
+  const { error } = await sb.from('sales').insert(rows);
+  if(error){ toastErr(error); return null; }
+  const { error: e2 } = await sb.from('store_stock').update({ sold_in_cycle: row.sold_in_cycle + qty }).eq('id', row.id);
+  if(e2){ toastErr(e2); return null; }
+  return prod;
+}
 async function storeRegisterSale(){
   if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é registrado.', true); return; }
   const pid = parseInt(SV.salePid, 10);
   const qty = Math.round(parseNum($('sv-sale-qty').value) || 0);
-  const row = SV.stock.find(r => r.product_id === pid);
-  const prod = svProd(pid);
-  if(!row || !prod){ toast('Escolha um produto do seu expositor.', true); return; }
-  if(qty <= 0){ toast('Informe a quantidade vendida.', true); return; }
-  const avail = row.delivered_qty - row.sold_in_cycle;
-  if(qty > avail){ toast('Só há ' + avail + ' de "' + prod.name + '" no expositor. A venda não foi registrada.', true); return; }
-  const rows = [];
-  for(let i = 0; i < qty; i++) rows.push({ store_id: SV.storeId, product_id: pid, kind: 'sale', unit_price_cents: prod.sale_price_cents });
-  const { error } = await sb.from('sales').insert(rows);
-  if(error) return toastErr(error);
-  const { error: e2 } = await sb.from('store_stock').update({ sold_in_cycle: row.sold_in_cycle + qty }).eq('id', row.id);
-  if(e2) return toastErr(e2);
+  const prod = await insertStoreSale(pid, qty);
+  if(!prod) return;
   $('sv-sale-qty').value = '1';
+  await loadStoreFull(); renderStoreView();
+  toast('Venda registrada: ' + qty + ' × ' + prod.name + '.');
+}
+/* Venda direta pelo expositor (pedido da Juliana, 2026-12-01): tocar num
+   produto do "Meu expositor" abre este popup já com o produto escolhido. */
+function openStoreSale(pid){
+  if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é registrado.', true); return; }
+  const prod = svProd(pid); if(!prod) return;
+  const row = SV.stock.find(r => r.product_id === pid);
+  const avail = row ? row.delivered_qty - row.sold_in_cycle : 0;
+  if(avail <= 0){ toast('Não há "' + prod.name + '" no expositor para vender.', true); return; }
+  openBox(`
+    <h2>Registrar venda</h2>
+    <div class="row"><span style="display:flex; gap:10px; align-items:center; flex:1;">${photoHtml(prod)}<span>${esc(prod.name)}<div class="mut">Preço de venda: ${BRL(prod.sale_price_cents)} · No expositor: ${avail}</div></span></span></div>
+    <label>Quantidade vendida</label>
+    <input id="svds-qty" type="text" inputmode="numeric" value="1">
+    <div class="btnrow">
+      <button class="pinkbtn" onclick="submitStoreSale(${pid})">Registrar venda</button>
+      <button class="ghost" onclick="closeBox()">Fechar</button>
+    </div>`);
+  hydrateProductPhotos($('modal-box'));
+}
+async function submitStoreSale(pid){
+  if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é registrado.', true); return; }
+  const qty = Math.round(parseNum($('svds-qty').value) || 0);
+  const prod = await insertStoreSale(pid, qty);
+  if(!prod) return;
+  closeBox();
   await loadStoreFull(); renderStoreView();
   toast('Venda registrada: ' + qty + ' × ' + prod.name + '.');
 }
@@ -6174,6 +6247,223 @@ async function submitStoreRestock(){
   closeBox();
   await loadStoreFull(); renderStoreView();
   toast('Pedido de reposição enviado para a J2L: ' + lines.reduce((a, l) => a + l.qty, 0) + ' itens.');
+}
+/* -------- Pedidos criados pela loja (2026-12-01) --------
+   Com o recurso ligado na edição da loja (stores.orders_enabled), a loja
+   monta pedidos com TODOS os produtos cadastrados, mesmo sem estoque, do
+   mesmo jeito que o master lança pedido: cliente, data de entrega, itens
+   com quantidade, escolhas dos kits e custo congelado por linha. O pedido
+   nasce pendente com orders.store_id e cai nos Pedidos do master. */
+function svRecipeOf(pid){
+  return {
+    fils: (SV.pf || []).filter(r => String(r.product_id) === String(pid)),
+    sups: (SV.ps || []).filter(r => String(r.product_id) === String(pid))
+  };
+}
+function svUnitCostCents(product){
+  if(product && product.is_kit) return svKitCostCents(product.id);
+  const rec = svRecipeOf(product.id);
+  let c = 0;
+  rec.fils.forEach(r => { const f = (SV.filaments || []).find(x => String(x.id) === String(r.filament_id)); if(f) c += r.grams * filCostPerGram(f); });
+  rec.sups.forEach(r => { const s = (SV.supplies || []).find(x => String(x.id) === String(r.supply_id)); if(s) c += r.qty_per_piece * s.unit_cost_cents; });
+  const prm = productParams(product);
+  c += timeCostCents(product.print_time_minutes, prm.watts, prm.kwh, prm.wear);
+  c += (product.labor_cents || 0) + (product.extra_cents || 0);
+  return c;
+}
+function svKitComponents(kitId){
+  return (SV.kitItems || []).filter(k => String(k.kit_product_id) === String(kitId) && !k.group_id);
+}
+function svKitGroups(kitId){
+  const rows = (SV.kitItems || []).filter(k => String(k.kit_product_id) === String(kitId) && k.group_id);
+  const groups = [];
+  rows.forEach(k => {
+    let g = groups.find(x => String(x.id) === String(k.group_id));
+    if(!g){ g = { id: k.group_id, label: k.group_label || 'Escolha', pick: Math.max(1, Number(k.group_pick) || 1), optionIds: [] }; groups.push(g); }
+    g.optionIds.push(k.component_product_id);
+  });
+  return groups;
+}
+function svCompUnitCost(pid, guard){
+  const c = svProd(pid);
+  if(!c) return 0;
+  return c.is_kit ? svKitCostCents(c.id, guard) : Math.round(svUnitCostCents(c));
+}
+function svKitCostCents(kitId, seen){
+  const guard = seen || {};
+  if(guard[kitId]) return 0;
+  guard[kitId] = true;
+  let total = svKitComponents(kitId).reduce((a, k) => a + svCompUnitCost(k.component_product_id, guard) * (Number(k.qty) || 0), 0);
+  svKitGroups(kitId).forEach(g => {
+    if(!g.optionIds.length) return;
+    const avg = g.optionIds.reduce((a, pid) => a + svCompUnitCost(pid, guard), 0) / g.optionIds.length;
+    total += Math.round(avg) * g.pick;
+  });
+  return total;
+}
+function svPicksCost(l, p){
+  let total = svKitComponents(p.id).reduce((a, k) => a + svCompUnitCost(k.component_product_id) * (Number(k.qty) || 0), 0);
+  Object.values(l.picks || {}).forEach(slots => (slots || []).forEach(pid => { if(pid != null) total += svCompUnitCost(pid); }));
+  return total;
+}
+function renderStoreOrderCard(){
+  const card = $('sv-order-card');
+  const st = SV.store;
+  if(!card || !st) return;
+  if(st.orders_enabled){
+    card.innerHTML = `<h2>Pedidos</h2>
+      <p class="mut" style="margin-bottom:8px;">Precisa de um produto que não está no expositor, ou de mais peças de um que acabou? Monte o pedido aqui: vale qualquer produto cadastrado na J2L, mesmo sem estoque.</p>
+      <div class="btnrow"><button class="pinkbtn" onclick="openStoreOrder()"${S.previewStoreId ? ' disabled' : ''}>Criar pedido</button></div>`;
+  } else {
+    card.innerHTML = `<h2>Pedidos</h2><p class="mut">Pedidos especiais são combinados direto com a J2L.</p>`;
+  }
+}
+function renderStoreOrders(){
+  const el = $('sv-orders');
+  if(!el) return;
+  if(!SV.orders.length){ el.innerHTML = '<p class="mut">Você ainda não criou pedidos por aqui.</p>'; return; }
+  el.innerHTML = SV.orders.map(o => {
+    const items = SV.orderItems.filter(i => String(i.order_id) === String(o.id));
+    const total = Math.max(0, items.reduce((a, i) => a + i.qty * (i.unit_price_cents || 0), 0) - (Number(o.discount_cents) || 0));
+    const parts = items.map(i => i.qty + ' × ' + esc(i.description || (svProd(i.product_id) || {}).name || 'Item')).join(' · ');
+    return `<div class="sub-card" style="align-items:flex-start;"><span style="flex:1;"><b>${esc(o.client_name || '')}</b> ${statusBadge(o.status)}
+      <div class="mut">${parts || 'Sem itens.'}</div>
+      <div class="mut">Entrega: ${fmtDate(o.order_date || o.created_at)} · Total: <b style="color:var(--txt);">${BRL(total)}</b></div></span></div>`;
+  }).join('');
+}
+function openStoreOrder(){
+  if(S.previewStoreId) return;
+  const st = SV.store;
+  if(!st || !st.orders_enabled) return;
+  SV.orderLines = [{ pid: '', qty: '1', picks: {} }];
+  openBox(`
+    <h2>Criar pedido</h2>
+    <label>Cliente</label>
+    <input id="svord-client" type="text" placeholder="Nome de quem fez o pedido (vazio = a loja)">
+    <label>Data de entrega</label>
+    <input id="svord-date" type="date" value="${todayStr()}">
+    <div id="svord-lines"></div>
+    <div class="btnrow"><button class="ghost btn-sm" onclick="svOrdAddLine()">+ Item</button></div>
+    <div class="row" style="margin-top:8px;"><span>Total do pedido</span><b id="svord-total">R$ 0,00</b></div>
+    <label>Observações (opcional)</label>
+    <input id="svord-notes" type="text" placeholder="Ex.: cliente busca na sexta">
+    <div class="btnrow">
+      <button class="pinkbtn" onclick="submitStoreOrder()">Enviar pedido</button>
+      <button class="ghost" onclick="closeBox()">Fechar</button>
+    </div>`);
+  renderSvOrderLines();
+}
+function svOrdStockTxt(pid){
+  return ' (estoque: ' + Math.max(0, Number(SV.gs[pid]) || 0) + ')';
+}
+function renderSvOrderLines(){
+  const box = $('svord-lines');
+  if(!box) return;
+  const opts = SV.products.slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map(p => ({ v: String(p.id), t: p.name + svOrdStockTxt(p.id) }));
+  box.innerHTML = SV.orderLines.map((l, i) => {
+    const p = l.pid ? svProd(l.pid) : null;
+    let h = `<div class="sub-card" style="display:block; margin-bottom:10px;">
+      <label>Produto</label>
+      ${sselHtml('svord-' + i, { value: l.pid, placeholder: 'Escolher produto...', searchPh: 'Buscar produto...', emptyText: 'Nenhum produto encontrado.', options: opts, onpick: v => svOrdPick(i, v) })}
+      <div class="cols" style="margin-top:8px;">
+        <div><label>Quantidade</label><input type="text" inputmode="numeric" value="${esc(l.qty)}" oninput="SV.orderLines[${i}].qty = this.value; svOrdUpdateTotal();"></div>
+        <div><label>Preço</label><div style="padding-top:8px;">${p ? BRL(p.sale_price_cents) + ' cada' : '<span class="mut">...</span>'}</div></div>
+      </div>`;
+    if(p && p.is_kit){
+      svKitGroups(p.id).forEach(g => {
+        h += `<label style="margin-top:10px;">${esc(g.label)}: escolher ${g.pick}</label>`;
+        for(let s = 0; s < g.pick; s++){
+          const gopts = g.optionIds.map(pid2 => { const op = svProd(pid2); return { v: String(pid2), t: (op ? op.name : 'Produto') + svOrdStockTxt(pid2) }; });
+          const cur = (l.picks[g.id] || [])[s];
+          h += sselHtml('svordp-' + i + '-' + g.id + '-' + s, { value: cur != null ? String(cur) : '', placeholder: 'Escolher...', searchPh: 'Buscar...', emptyText: 'Nada encontrado.', options: gopts, onpick: v => svOrdPickSlot(i, g.id, s, v) });
+        }
+      });
+    }
+    if(SV.orderLines.length > 1) h += `<div class="btnrow"><button class="ghost btn-sm" onclick="svOrdRemoveLine(${i})">Remover item</button></div>`;
+    return h + '</div>';
+  }).join('');
+  hydrateProductPhotos(box);
+  svOrdUpdateTotal();
+}
+function svOrdPick(i, v){
+  SV.orderLines[i].pid = v;
+  SV.orderLines[i].picks = {};
+  renderSvOrderLines();
+}
+function svOrdPickSlot(i, gid, s, v){
+  const l = SV.orderLines[i];
+  if(!l.picks[gid]) l.picks[gid] = [];
+  l.picks[gid][s] = parseInt(v, 10);
+}
+function svOrdAddLine(){
+  SV.orderLines.push({ pid: '', qty: '1', picks: {} });
+  renderSvOrderLines();
+}
+function svOrdRemoveLine(i){
+  SV.orderLines.splice(i, 1);
+  renderSvOrderLines();
+}
+function svOrdUpdateTotal(){
+  const el = $('svord-total');
+  if(!el) return;
+  let total = 0;
+  SV.orderLines.forEach(l => {
+    const p = l.pid ? svProd(l.pid) : null;
+    const qty = Math.round(parseNum(l.qty) || 0);
+    if(p && qty > 0) total += qty * p.sale_price_cents;
+  });
+  el.textContent = BRL(total);
+}
+async function submitStoreOrder(){
+  if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é enviado.', true); return; }
+  const st = SV.store;
+  if(!st || !st.orders_enabled) return;
+  const lines = [];
+  for(const l of SV.orderLines){
+    const qty = Math.round(parseNum(l.qty) || 0);
+    if(!l.pid || qty <= 0) continue;
+    const p = svProd(l.pid);
+    if(!p) continue;
+    let choices = null, unitCost;
+    const groups = p.is_kit ? svKitGroups(p.id) : [];
+    if(p.is_kit && groups.length){
+      const complete = groups.every(g => {
+        const slots = l.picks[g.id] || [];
+        return slots.length >= g.pick && slots.slice(0, g.pick).every(x => x != null);
+      });
+      if(!complete){ toast('Escolha todos os itens do kit "' + p.name + '" antes de enviar.', true); return; }
+      const agg = {};
+      Object.values(l.picks).forEach(slots => (slots || []).forEach(pid => { if(pid != null) agg[pid] = (agg[pid] || 0) + 1; }));
+      choices = Object.keys(agg).map(pid => ({ pid: Number(pid), qty: agg[pid] }));
+      unitCost = svPicksCost(l, p);
+    } else if(p.is_kit){
+      unitCost = svKitCostCents(p.id);
+    } else {
+      unitCost = Math.round(svUnitCostCents(p));
+    }
+    lines.push({ product: p, qty: qty, unitPrice: p.sale_price_cents, unitCost: Math.max(0, Math.round(unitCost) || 0), choices: choices });
+  }
+  if(!lines.length){ toast('Adicione pelo menos um item com quantidade.', true); return; }
+  const client = ($('svord-client').value || '').trim() || st.name;
+  const oDate = $('svord-date').value || todayStr();
+  const notes = ($('svord-notes').value || '').trim();
+  const { data: ord, error } = await sb.from('orders').insert({
+    client_name: client, status: 'pendente', post_to_finance: false,
+    order_date: oDate, customer_contact: '', notes: notes,
+    discount_cents: 0, store_id: SV.storeId
+  }).select().single();
+  if(error) return toastErr(error);
+  const items = lines.map(l => ({
+    order_id: ord.id, product_id: l.product.id, description: l.product.name,
+    qty: l.qty, unit_price_cents: l.unitPrice, unit_cost_cents: l.unitCost,
+    note: '', choices: l.choices
+  }));
+  const { error: e2 } = await sb.from('order_items').insert(items);
+  if(e2) return toastErr(e2);
+  closeBox();
+  await loadStoreFull(); renderStoreView();
+  toast('Pedido enviado para a J2L: ' + lines.reduce((a, l) => a + l.qty, 0) + ' itens.');
 }
 function renderStoreSales(){
   const salesEl = $('sv-sales'); if(salesEl) salesEl.innerHTML = svSalesHistoryHtml();
