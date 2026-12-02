@@ -5915,7 +5915,7 @@ async function removeAccess(profileId, displayName){
 
 /* ---------------- Visão da loja ---------------- */
 const SV = { storeId: null, store: null, stock: [], products: [], sales: [], settlements: [], gs: {}, restocks: [], search: '', salePid: '', corrPid: '', filaments: [], supplies: [], pf: [], ps: [], kitItems: [], orders: [], orderItems: [], orderLines: [] };
-const svProd = id => SV.products.find(p => p.id === id);
+const svProd = id => SV.products.find(p => String(p.id) === String(id));
 
 async function loadStoreFull(){
   const sid = SV.storeId;
@@ -6320,7 +6320,7 @@ function openStoreOrder(){
   openBox(`
     <h2>Criar pedido</h2>
     <label>Cliente</label>
-    <input id="svord-client" type="text" placeholder="Nome de quem fez o pedido (vazio = a loja)">
+    <input id="svord-client" type="text" placeholder="Nome de quem fez o pedido">
     <label>Data de entrega</label>
     <input id="svord-date" type="date" value="${todayStr()}">
     <div id="svord-lines"></div>
@@ -6341,7 +6341,9 @@ function renderSvOrderLines(){
   const box = $('svord-lines');
   if(!box) return;
   const opts = SV.products.slice().sort((a, b) => a.name.localeCompare(b.name))
-    .map(p => ({ v: String(p.id), t: p.name + svOrdStockTxt(p.id) }));
+    .map(p => ({ v: String(p.id), t: p.name + svOrdStockTxt(p.id),
+      ohtml: `<span style="display:flex; align-items:center; gap:10px;">${photoHtml(p)}<span>${esc(p.name)} <span class="mut">(estoque: ${Math.max(0, Number(SV.gs[p.id]) || 0)})</span></span></span>`,
+      fhtml: `${photoHtml(p)} ${esc(p.name)}` }));
   box.innerHTML = SV.orderLines.map((l, i) => {
     const p = l.pid ? svProd(l.pid) : null;
     let h = `<div class="sub-card" style="display:block; margin-bottom:10px;">
@@ -6355,7 +6357,9 @@ function renderSvOrderLines(){
       svKitGroups(p.id).forEach(g => {
         h += `<label style="margin-top:10px;">${esc(g.label)}: escolher ${g.pick}</label>`;
         for(let s = 0; s < g.pick; s++){
-          const gopts = g.optionIds.map(pid2 => { const op = svProd(pid2); return { v: String(pid2), t: (op ? op.name : 'Produto') + svOrdStockTxt(pid2) }; });
+          const gopts = g.optionIds.map(pid2 => { const op = svProd(pid2); return { v: String(pid2), t: (op ? op.name : 'Produto') + svOrdStockTxt(pid2),
+            ohtml: op ? `<span style="display:flex; align-items:center; gap:10px;">${photoHtml(op)}<span>${esc(op.name)} <span class="mut">(estoque: ${Math.max(0, Number(SV.gs[pid2]) || 0)})</span></span></span>` : null,
+            fhtml: op ? `${photoHtml(op)} ${esc(op.name)}` : null }; });
           const cur = (l.picks[g.id] || [])[s];
           h += sselHtml('svordp-' + i + '-' + g.id + '-' + s, { value: cur != null ? String(cur) : '', placeholder: 'Escolher...', searchPh: 'Buscar...', emptyText: 'Nada encontrado.', options: gopts, onpick: v => svOrdPickSlot(i, g.id, s, v) });
         }
