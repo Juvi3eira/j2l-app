@@ -603,6 +603,7 @@
         <button type="button" id="ped-tab-pedidos" onclick="setPedTab('pedidos')">Pedidos</button>
         <button type="button" id="ped-tab-prontos" onclick="setPedTab('prontos')">Prontos</button>
         <button type="button" id="ped-tab-entregues" onclick="setPedTab('entregues')">Entregues</button>
+        <button type="button" id="ped-tab-lojas" onclick="setPedTab('lojas')">Lojas</button>
       </div>
       <div class="stores-search">
         <input id="ped-search" type="text" placeholder="Buscar pedido ou reposição…" aria-label="Buscar pedido ou reposição" oninput="S.pedSearch = this.value; renderOrders();">
@@ -5444,15 +5445,18 @@ function setPedTab(t){
   renderOrders();
 }
 function pedTabOf(o){
+  /* Pedido criado por uma loja (store_id) vive na aba Lojas, em qualquer
+     status (pedido dela 2026-12-01); os demais seguem o status. */
+  if(o.store_id) return 'lojas';
   if(o.status === 'em_producao') return 'prontos';
   if(o.status === 'entregue') return 'entregues';
   return 'pedidos';
 }
 function syncPedTabs(){
-  const counts = { pedidos: 0, prontos: 0, entregues: 0 };
+  const counts = { pedidos: 0, prontos: 0, entregues: 0, lojas: 0 };
   (S.orders || []).forEach(o => { counts[pedTabOf(o)]++; });
-  const labels = { pedidos: 'Pedidos', prontos: 'Prontos', entregues: 'Entregues' };
-  ['pedidos', 'prontos', 'entregues'].forEach(t => {
+  const labels = { pedidos: 'Pedidos', prontos: 'Prontos', entregues: 'Entregues', lojas: 'Lojas' };
+  ['pedidos', 'prontos', 'entregues', 'lojas'].forEach(t => {
     const b = $('ped-tab-' + t);
     if(!b) return;
     b.classList.toggle('on', (S.pedTab || 'pedidos') === t);
@@ -5519,6 +5523,7 @@ function renderOrders(){
     if(q || tipo) msg = 'Nada encontrado com essa busca ou filtro.';
     else if(tab === 'prontos') msg = 'Nenhum pedido pronto no momento.';
     else if(tab === 'entregues') msg = 'Nenhum pedido entregue ainda.';
+    else if(tab === 'lojas') msg = 'Nenhum pedido de loja ainda.';
     else msg = S.orders.length ? 'Nenhum pedido em aberto.' : 'Nenhum pedido ainda.';
     $('ord-list').innerHTML = '<p class="mut">' + msg + '</p>';
   } else {
