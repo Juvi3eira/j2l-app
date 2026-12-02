@@ -651,18 +651,12 @@
         <div id="sv-display"></div>
       </div>
       <div class="card">
-        <h2>Registrar venda</h2>
-        <label>Produto do expositor</label>
-        <div id="sv-sale-product"></div>
-        <label>Quantidade</label>
-        <input id="sv-sale-qty" type="text" inputmode="numeric" value="1">
+        <h2>Corrigir uma venda</h2>
+        <p class="mut">Registrou uma venda por engano? Corrige aqui: a correção fica registrada com data e hora, igual à venda, e abate dos vendidos do ciclo.</p>
         <div class="btnrow">
-          <button class="pinkbtn" onclick="storeRegisterSale()">Registrar venda</button>
           <button class="ghost" onclick="toggleStoreCorrect()">Corrigir uma venda</button>
         </div>
         <div id="sv-correct" class="hidden">
-          <h3>Corrigir venda</h3>
-          <p class="mut">Use quando uma venda foi registrada por engano. A correção fica registrada com data e hora, igual à venda, e abate dos vendidos do ciclo.</p>
           <label>Produto</label>
           <div id="sv-corr-product"></div>
           <label>Quantidade a corrigir</label>
@@ -6085,13 +6079,10 @@ function renderStoreDisplay(){
   hydrateProductPhotos(document);
 }
 function renderStoreSaleOptions(){
-  const saleBox = $('sv-sale-product'), corrBox = $('sv-corr-product');
-  if(!saleBox || !corrBox) return;
-  const saleOpts = SV.stock.filter(r => (r.delivered_qty - r.sold_in_cycle) > 0 && svProd(r.product_id))
-    .map(r => { const p = svProd(r.product_id); return { v: String(p.id), t: p.name + ' (no expositor: ' + (r.delivered_qty - r.sold_in_cycle) + ')' }; });
-  if(!saleOpts.length) saleOpts.push({ v: '', t: 'Nada no expositor para vender' });
-  if(!saleOpts.some(o => String(o.v) === String(SV.salePid))) SV.salePid = saleOpts[0].v;
-  saleBox.innerHTML = sselHtml('svsale', { value: SV.salePid, placeholder: 'Escolher produto...', searchPh: 'Buscar produto...', emptyText: 'Nenhum produto encontrado.', options: saleOpts, onpick: v => { SV.salePid = v; } });
+  /* Desde 2026-12-01 a venda é só pelo toque no produto do expositor
+     (openStoreSale); aqui sobrou só a lista da correção de venda. */
+  const corrBox = $('sv-corr-product');
+  if(!corrBox) return;
   const corrOpts = SV.stock.filter(r => r.sold_in_cycle > 0 && svProd(r.product_id))
     .map(r => { const p = svProd(r.product_id); return { v: String(p.id), t: p.name + ' (vendidos no ciclo: ' + r.sold_in_cycle + ')' }; });
   if(!corrOpts.length) corrOpts.push({ v: '', t: 'Nenhuma venda para corrigir' });
@@ -6099,9 +6090,9 @@ function renderStoreSaleOptions(){
   corrBox.innerHTML = sselHtml('svcorr', { value: SV.corrPid, placeholder: 'Escolher produto...', searchPh: 'Buscar produto...', emptyText: 'Nenhum produto encontrado.', options: corrOpts, onpick: v => { SV.corrPid = v; } });
 }
 function toggleStoreCorrect(){ $('sv-correct').classList.toggle('hidden'); }
-/* Núcleo da venda da loja, usado pelo formulário "Registrar venda" e pelo
-   toque direto no produto do expositor (openStoreSale). Valida, grava as
-   vendas e baixa do expositor; devolve o produto em caso de sucesso. */
+/* Núcleo da venda da loja, usado pelo popup de venda que abre ao tocar
+   num produto do expositor (openStoreSale). Valida, grava as vendas e
+   baixa do expositor; devolve o produto em caso de sucesso. */
 async function insertStoreSale(pid, qty){
   const row = SV.stock.find(r => r.product_id === pid);
   const prod = svProd(pid);
@@ -6116,16 +6107,6 @@ async function insertStoreSale(pid, qty){
   const { error: e2 } = await sb.from('store_stock').update({ sold_in_cycle: row.sold_in_cycle + qty }).eq('id', row.id);
   if(e2){ toastErr(e2); return null; }
   return prod;
-}
-async function storeRegisterSale(){
-  if(S.previewStoreId){ toast('Somente visualização: na prévia da loja nada é registrado.', true); return; }
-  const pid = parseInt(SV.salePid, 10);
-  const qty = Math.round(parseNum($('sv-sale-qty').value) || 0);
-  const prod = await insertStoreSale(pid, qty);
-  if(!prod) return;
-  $('sv-sale-qty').value = '1';
-  await loadStoreFull(); renderStoreView();
-  toast('Venda registrada: ' + qty + ' × ' + prod.name + '.');
 }
 /* Venda direta pelo expositor (pedido da Juliana, 2026-12-01): tocar num
    produto do "Meu expositor" abre este popup já com o produto escolhido. */
