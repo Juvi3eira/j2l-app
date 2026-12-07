@@ -4534,14 +4534,17 @@ function renderDisplayList(){
   const st = storeById(S.currentStore);
   if(!st){ el.innerHTML = ''; return; }
   const q = norm(S.displaySearch);
-  const rows = S.storeStock.filter(r => r.store_id === st.id)
+  const all = S.storeStock.filter(r => r.store_id === st.id)
     .map(r => ({ row: r, prod: prodById(r.product_id) }))
     .filter(x => x.prod)
+    .map(x => ({ ...x, inDisplay: x.row.delivered_qty - x.row.sold_in_cycle }));
+  const rows = all
+    .filter(x => x.inDisplay > 0)
     .filter(x => !q || norm(x.prod.name).indexOf(q) >= 0)
     .sort((a, b) => a.prod.name.localeCompare(b.prod.name));
   el.innerHTML = rows.map(x => {
     const r = x.row, p = x.prod;
-    const inDisplay = r.delivered_qty - r.sold_in_cycle;
+    const inDisplay = x.inDisplay;
     return `<div class="item-card" style="align-items:flex-start;">
       <span style="display:flex; gap:12px; flex:1;">${photoHtml(p)}<span>${esc(p.name)}
         <div class="mut">Preço na loja: ${BRL(p.sale_price_cents)}</div>
@@ -4550,7 +4553,7 @@ function renderDisplayList(){
       </span></span>
       <span><button class="ghost btn-sm" onclick="openCorrectTotal(${r.id})">Corrigir total</button></span>
     </div>`;
-  }).join('') || '<p class="mut">Nenhum produto neste expositor.</p>';
+  }).join('') || (all.length ? '<p class="mut">Nenhum produto com estoque no expositor.</p>' : '<p class="mut">Nenhum produto neste expositor.</p>');
   hydrateProductPhotos(document);
 }
 async function addToDisplay(storeId, productId, qty){
@@ -6068,19 +6071,22 @@ function renderStoreDisplay(){
   const el = $('sv-display');
   if(!el) return;
   const q = norm(SV.search);
-  const rows = SV.stock.map(r => ({ row: r, prod: svProd(r.product_id) }))
+  const all = SV.stock.map(r => ({ row: r, prod: svProd(r.product_id) }))
     .filter(x => x.prod)
+    .map(x => ({ ...x, inDisplay: x.row.delivered_qty - x.row.sold_in_cycle }));
+  const rows = all
+    .filter(x => x.inDisplay > 0)
     .filter(x => !q || norm(x.prod.name).indexOf(q) >= 0)
     .sort((a, b) => a.prod.name.localeCompare(b.prod.name));
   el.innerHTML = rows.map(x => {
     const r = x.row, p = x.prod;
-    const inDisplay = r.delivered_qty - r.sold_in_cycle;
-    return `<div class="sub-card" style="align-items:flex-start;${inDisplay > 0 ? ' cursor:pointer;' : ''}"${inDisplay > 0 ? ` onclick="openStoreSale(${p.id})"` : ''}>
+    const inDisplay = x.inDisplay;
+    return `<div class="sub-card" style="align-items:flex-start; cursor:pointer;" onclick="openStoreSale(${p.id})">
       <span style="display:flex; gap:12px; flex:1;">${photoHtml(p)}<span>${esc(p.name)}
         <div class="mut">Preço de venda: ${BRL(p.sale_price_cents)}</div>
         <div class="mut">No expositor: <b style="color:var(--txt);">${inDisplay}</b> · Vendidos no ciclo: ${r.sold_in_cycle}</div>
       </span></span></div>`;
-  }).join('') || '<p class="mut">Nenhum produto no seu expositor ainda. Quando a J2L montar o expositor, os produtos aparecem aqui.</p>';
+  }).join('') || (all.length ? '<p class="mut">Nenhum produto com estoque no expositor no momento.</p>' : '<p class="mut">Nenhum produto no seu expositor ainda. Quando a J2L montar o expositor, os produtos aparecem aqui.</p>');
   hydrateProductPhotos(document);
 }
 function renderStoreSaleOptions(){
