@@ -2319,6 +2319,7 @@ function renderCalcEditExtras(){
       <div class="btnrow">
         <button class="ghost btn-sm" type="button" onclick="toggleCalcHist()">${S.calcHistOpen ? 'Fechar histórico' : 'Histórico de produção'}</button>
         <button class="ghost btn-sm" type="button" onclick="archiveFromCalc()">Arquivar</button>
+        <button class="danger btn-sm" type="button" onclick="purgeProduct('${p.id}')">Excluir de vez</button>
       </div>
       ${S.calcHistOpen ? `<div style="margin-top:8px;">${prodHistHtml(p)}</div>` : ''}
       <div style="margin-top:10px; border-top:1px solid var(--line); padding-top:10px;">
@@ -3976,6 +3977,7 @@ async function doPurgeProduct(id){
   if(error){ toast('Não consegui excluir de vez. Se o produto estiver em pedidos, ele precisa ficar no histórico. Detalhe: ' + error.message, true); return; }
   if(isStoragePath(p.photo_path)){ try { await sb.storage.from('product-photos').remove([p.photo_path]); } catch(e) {} }
   await fetchAll(); renderAll();
+  if(String(S.editingProduct) === String(id)) cancelProductEdit();
   toast('Produto excluído de vez.');
 }
 
