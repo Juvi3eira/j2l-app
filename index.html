@@ -1766,6 +1766,8 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Escape') sselCloseAll();
 });
 function renderCalcLines(){
+  const lotMode = calcFillMode === 'print' && $('calc-lotmode') && $('calc-lotmode').checked;
+  const supQtyLabel = lotMode ? 'Quantidade no lote' : 'Quantidade por peça';
   $('calc-fils').innerHTML = S.calc.fils.map((l, i) => {
     const opts = S.filaments.map(f => ({
       v: f.id,
@@ -1789,7 +1791,7 @@ function renderCalcLines(){
     }));
     return `<div class="linebox">
       ${sselHtml('cs-' + i, { value: l.supplyId, placeholder: 'Escolher insumo...', searchPh: 'Buscar insumo', emptyText: 'Nenhum insumo encontrado.', options: opts, onpick: v => pickCalcSup(i, v) })}
-      <label>Quantidade por peça</label>
+      <label class="calcsup-qty-label">${supQtyLabel}</label>
       <input type="text" inputmode="decimal" value="${esc(l.qtyStr)}" placeholder="Ex.: 1" oninput="calcSupQty(${i}, this.value)">
       <div class="mut" id="calcsup-info-${i}"></div>
       <div class="btnrow"><button class="danger btn-sm" onclick="removeCalcSup(${i})">Remover</button></div>
@@ -1894,6 +1896,7 @@ function recomputeCalc(){
   const manQty = Math.max(1, Math.round(parseNum($('calc-manualqty') ? $('calc-manualqty').value : '') || 1));
   const effQty = calcFillMode === 'print' ? (lotMode ? lotQty : 1) : manQty;
   const lqw = $('calc-lotqty-wrap'); if(lqw) lqw.classList.toggle('hidden', !$('calc-lotmode').checked);
+  document.querySelectorAll('.calcsup-qty-label').forEach(el => { el.textContent = lotMode ? 'Quantidade no lote' : 'Quantidade por peça'; });
   const parsedTimes = S.calc.times.map(parseTimeRow);
   const timeInvalid = parsedTimes.some(t => !t.ok);
   const timePP = parsedTimes.reduce((a, t, i) => a + ((lotMode && i === 0) ? t.min / lotQty : t.min), 0);
@@ -1918,9 +1921,10 @@ function recomputeCalc(){
     const info = $('calcsup-info-' + i);
     const s = l.supplyId ? supById(l.supplyId) : null;
     const qty = parseNum(l.qtyStr) || 0;
+    const qtyPP = qty / (lotMode ? lotQty : 1);
     let c = 0;
-    if(s && qty > 0){ c = qty * s.unit_cost_cents; supCost += c; supDetail.push({ supplyId: s.id, qty: r2(qty) }); }
-    if(info) info.textContent = s ? ('Por peça: ' + BRL(Math.round(c))) : '';
+    if(s && qty > 0){ c = qtyPP * s.unit_cost_cents; supCost += c; supDetail.push({ supplyId: s.id, qty: r2(qtyPP) }); }
+    if(info) info.textContent = s ? ('Por peça: ' + BRL(Math.round(c)) + (lotMode ? ' (total do lote dividido por ' + lotQty + ')' : '')) : '';
   });
   const energy = energyCostCents(timePP);
   const cost = filCost + supCost + energy;
@@ -2073,7 +2077,8 @@ function recomputeCalcB(){
   S.calc.sups.forEach(l => {
     const s = l.supplyId ? supById(l.supplyId) : null;
     const qty = parseNum(l.qtyStr) || 0;
-    if(s && qty > 0){ supCost += qty * s.unit_cost_cents; supDetail.push({ supplyId: s.id, qty: r2(qty) }); }
+    const qtyPP = qty / (lotMode ? lotQty : 1);
+    if(s && qty > 0){ supCost += qtyPP * s.unit_cost_cents; supDetail.push({ supplyId: s.id, qty: r2(qtyPP) }); }
   });
   const energy = energyCostCents(timePP);
   const cost = filCost + supCost + energy;
